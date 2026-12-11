@@ -1,0 +1,7 @@
+*.osm.json
+data/graph.geojson
+.env
+.env.*
+node_modules/
+__pycache__/
+.DS_Store
