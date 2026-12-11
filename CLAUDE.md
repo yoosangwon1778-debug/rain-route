@@ -5,7 +5,7 @@
 
 ## 작업 방식
 - Claude는 `git commit` · `git push`를 절대 하지 않는다. 커밋은 사용자가 직접 한다.
-- 단계마다 끝나면 무엇을 바꿨는지 짧게 알리고, 그 단계에 맞는 커밋 메시지(한국어, 한 줄 제목 + 필요하면 본문 몇 줄)를 제안한다.
+- 단계마다 끝나면 무엇을 바꿨는지 짧게 알리고, 그 단계에 맞는 커밋 메시지를 **한국어 한 줄로 하나만** 제안한다 (본문·여러 안 없이).
 - 사용자가 "커밋했다"고 말하면 다음 단계로 넘어간다.
 - 모르는 것이 있거나 결정이 필요하면 멈추고 묻는다.
 
@@ -24,7 +24,9 @@
 - 결론 문장 예: "2분 더 걸으면 비 맞는 거리가 70% 줄어요".
 - UI 작업 시 frontend-design 스킬을 사용한다 (사용자 요청).
 
-## 경로 알고리즘 (prototype/index.html 에 구현)
+## 경로 알고리즘 (`lib/routing.ts`, 원본은 prototype/index.html)
+- 그래프 타입은 `lib/types.ts` (스크립트와 웹이 같이 씀). Dijkstra는 이진 힙 우선순위 큐. 테스트 `lib/routing.test.mts`.
+- package.json `"type": "module"` (Node가 `lib/*.ts`를 테스트에서 바로 불러오게).
 - 각 구간에 가림 정도 cover(0~1): 실내·지하·지붕 1.0, 버스 쉘터 0.8, 차양 0.5, 없음 0.
 - 비용 = 길이 + λ · 길이 · (1 − cover). λ 를 여러 값(0~80)으로 돌려 후보 경로를 모으고, 시간 ≤ 최단 + 허용 우회 중 비 맞는 거리 최소를 고른다.
 - 개선이 30m 또는 10% 미만이면 최단 경로를 유지한다.
@@ -35,14 +37,17 @@
 - 실행 순서: `npm run fetch:osm`(→ `data/sanggye.osm.json`) → `npm run build:graph`(→ `data/graph.json` + 확인용 `data/graph.geojson`) → `npm test`.
 - `scripts/fetch-osm.mts`: Overpass 요청. User-Agent가 없거나 기본값이면 406으로 거절당하니 헤더를 붙인다.
 - `scripts/build-graph.mts`: Overpass JSON → `graph.json` (nodes, edges{a,b,len,cover,kind,name,osm_way,geom}, pois). 외부 라이브러리 없음. 범위(bbox)는 `query.overpassql`에서 읽어 **범위 밖 점을 잘라 낸다** (Overpass가 걸친 길의 바깥 점까지 줘서 교차점 없는 긴 꼬리가 생기기 때문).
+- 그래프 만드는 순서: OSM 구간 → 가장 큰 연결망만 → 쉘터 반영 → 직접 넣은 길 붙이기 (뒤 두 개가 본 연결망에 붙게).
+- 쉘터 POI(현재 2개)는 가장 가까운 구간(30m 이내)을 잘라 10m만 cover 0.8, kind `shelter`. 지하철 출입구 22개는 POI로만 둔다 (사용자에게 설명함, 원하면 반영).
+- `data/manual-edges.json`: OSM에 없는 길(환승통로, 연결통로). 좌표 목록 + cover + kind + name + memo{checked_on, source, note}. 양 끝은 가장 가까운 기존 노드에 붙고, 50m 넘게 떨어지면 경고. 지금은 노원역 4·7호선 환승통로 하나(대략 좌표, 사용자가 나중에 현장 확인).
 - 가림 판정 규칙은 `coverOf()` 한 곳. 수동 보정은 `data/overrides.json` (OSM way id → {cover, kind}), 있으면 자동으로 읽는다.
 - 웹용 사본 `public/data/graph.json`은 `predev`/`prebuild`가 `scripts/copy-graph.mts`로 복사한다. `public/data/`는 커밋하지 않는다.
 - OSM의 지붕 태그는 매우 드물다. 수동 보강이 이 프로젝트의 차별점이다.
 - 원본 `*.osm.json`, `graph.geojson` 은 커밋하지 않는다(.gitignore). `graph.json`, `overrides.json` 은 커밋한다.
 
 ## 현재 단계
-- 완료: Next.js 프로젝트 생성, 상계동 graph.json 생성(노드 1,835 · 구간 2,509 · 135.9km, 가림 0.36km).
-- 다음: 경로 로직을 `lib/types.ts` · `lib/routing.ts`로 옮기기(우선순위 큐 Dijkstra) → react-leaflet 지도 화면.
+- 완료: Next.js 프로젝트 생성, 상계동 graph.json 생성(노드 1,839 · 구간 2,514 · 136.2km), 경로 로직 `lib/routing.ts` 이전 + 쉘터·직접 넣은 길.
+- 다음: react-leaflet 지도 화면 (4단계).
 
 ## 이후 단계
 - 쉘터·지하철 출입구 POI를 가까운 구간에 연결해 cover 반영.

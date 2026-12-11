@@ -1,0 +1,21 @@
+{
+  "_안내": "OSM에 없는 길을 직접 넣는 파일. coords는 [위도, 경도] 목록이고, 첫 점과 끝 점은 npm run build:graph 때 가장 가까운 기존 노드에 붙는다. kind: underground · indoor · roof · passage · awning · shelter. 형식은 lib/types.ts 의 ManualEdge.",
+  "edges": [
+    {
+      "id": "nowon-transfer-4-7",
+      "name": "노원역 4·7호선 환승통로",
+      "kind": "underground",
+      "cover": 1,
+      "coords": [
+        [37.65605, 127.06285],
+        [37.65555, 127.0617],
+        [37.65495, 127.06065]
+      ],
+      "memo": {
+        "checked_on": null,
+        "source": "OSM 노원역 출구 위치(1·2·9·10번 무리와 3~8번 무리)를 보고 대략 이음",
+        "note": "대략적인 좌표. 정확한 위치와 경로(계단·에스컬레이터 포함)는 나중에 직접 현장에서 확인할 예정"
+      }
+    }
+  ]
+}

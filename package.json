@@ -2,6 +2,7 @@
   "name": "rain-route",
   "version": "0.1.0",
   "private": true,
+  "type": "module",
   "scripts": {
     "predev": "node scripts/copy-graph.mts",
     "dev": "next dev",
@@ -9,7 +10,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --test \"scripts/**/*.test.mts\"",
+    "test": "node --test \"scripts/**/*.test.mts\" \"lib/**/*.test.mts\"",
     "fetch:osm": "node scripts/fetch-osm.mts",
     "build:graph": "node scripts/build-graph.mts data/sanggye.osm.json data/graph.json data/overrides.json"
   },

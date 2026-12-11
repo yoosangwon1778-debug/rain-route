@@ -1,7 +1,10 @@
 // 실행: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bboxFromQuery, buildGraph, coverOf, haversine, round, type OsmElement } from "./build-graph.mts";
+import {
+  bboxFromQuery, buildGraph, coverOf, haversine, projectOnPolyline, round, slicePolyline, type OsmElement,
+} from "./build-graph.mts";
+import type { ManualEdge } from "../lib/types.ts";
 
 /*
  * 작은 예시 지도 (위도 0.001도 = 약 111.2m)
@@ -102,7 +105,7 @@ test("cover: 태그대로 붙고, overrides가 덮어씀", () => {
   assert.equal(edgeOf(graph, "9", "10")!.cover, 0.5);
   assert.equal(edgeOf(graph, "6", "8")!.name, "골목");
 
-  const fixed = buildGraph(sample, { "100": { cover: 1, kind: "roof" } }).graph;
+  const fixed = buildGraph(sample, { overrides: { "100": { cover: 1, kind: "roof" } } }).graph;
   assert.equal(edgeOf(fixed, "1", "2")!.kind, "roof");
   assert.equal(edgeOf(fixed, "2", "3")!.cover, 1);
 });
@@ -126,7 +129,7 @@ test("bboxFromQuery: 쿼리에서 범위 읽기", () => {
 
 test("범위 자르기: 범위 밖 점은 버리고, 밖으로 나갔다 들어온 길은 두 조각", () => {
   // 위도 37.652까지만 범위 안 → 103의 7(37.652)까지만, 8과 10은 밖
-  const { graph } = buildGraph(sample, {}, [37.64, 127.05, 37.652, 127.07]);
+  const { graph } = buildGraph(sample, { bbox: [37.64, 127.05, 37.652, 127.07] });
   assert.equal(graph.nodes["8"], undefined);
   assert.equal(graph.nodes["10"], undefined);
   assert.equal(edgeOf(graph, "6", "7")!.len, 111.2, "103은 6-7까지만 남음");
@@ -137,7 +140,7 @@ test("범위 자르기: 범위 밖 점은 버리고, 밖으로 나갔다 들어�
       way(1, [1, 2, 3, 4, 5], { highway: "footway" }),
     ],
   };
-  const { stats } = buildGraph(zigzag, {}, [37.64, 127.05, 37.655, 127.07]);
+  const { stats } = buildGraph(zigzag, { bbox: [37.64, 127.05, 37.655, 127.07] });
   assert.equal(stats.components, 2, "밖에 나간 3에서 끊겨 1-2, 4-5 두 조각");
 });
 
@@ -147,4 +150,92 @@ test("POI: 출입구 이름이 없으면 ref, 쉘터 있는 정류장도 포함"
     { kind: "subway_entrance", name: "3", at: [37.6505, 127.0605] },
     { kind: "shelter", name: "노원역", at: [37.6506, 127.0606] },
   ]);
+});
+
+/* ---------- 쉘터 반영 ---------- */
+
+// 남북으로 곧은 길 1-2 (약 222m), 가운데 옆 5m에 쉘터
+const street = (shelterAt: [number, number], extra: OsmElement[] = []): { elements: OsmElement[] } => ({
+  elements: [
+    node(1, 37.65, 127.06), node(2, 37.652, 127.06),
+    node(50, shelterAt[0], shelterAt[1], { highway: "bus_stop", shelter: "yes", name: "정류장" }),
+    way(1, [1, 2], { highway: "footway", name: "큰길" }),
+    ...extra,
+  ],
+});
+const LON_5M = 5 / (111194.93 * Math.cos((37.651 * Math.PI) / 180)); // 경도 5m
+
+test("쉘터: 가장 가까운 구간을 잘라 10m만 가림 0.8", () => {
+  const { graph, log } = buildGraph(street([37.651, 127.06 + LON_5M]));
+  assert.equal(graph.edges.length, 3, "앞 · 쉘터 · 뒤 세 조각");
+  const sh = graph.edges.filter((e) => e.kind === "shelter");
+  assert.equal(sh.length, 1);
+  assert.equal(sh[0].cover, 0.8);
+  assert.equal(sh[0].source, "shelter");
+  assert.equal(sh[0].name, "정류장");
+  assert.ok(Math.abs(sh[0].len - 10) < 0.2, `쉘터 구간 길이 ${sh[0].len}`);
+  const total = graph.edges.reduce((s, e) => s + e.len, 0);
+  assert.ok(Math.abs(total - 2 * ONE_MILLI_DEG_LAT) < 0.3, "자른 뒤에도 전체 길이 그대로");
+  // 조각이 이어져 있는지: 1 → 새 점 → 새 점 → 2
+  const open = graph.edges.filter((e) => e.kind === "open");
+  assert.deepEqual(new Set([open[0].a, open[1].b, sh[0].a, sh[0].b]).size, 4);
+  assert.ok(open.some((e) => e.a === "1") && open.some((e) => e.b === "2"));
+  assert.match(log[0], /정류장/);
+});
+
+test("쉘터: 길 끝 가까이면 끝까지만 자름 (조각 2개)", () => {
+  const { graph } = buildGraph(street([37.65, 127.06 + LON_5M]));
+  assert.equal(graph.edges.length, 2);
+  const sh = graph.edges.find((e) => e.kind === "shelter")!;
+  assert.equal(sh.a, "1");
+  assert.ok(sh.len > 4 && sh.len < 6, `쉘터 구간 ${sh.len}m (끝에서 5m)`);
+});
+
+test("쉘터: 30m보다 멀면 반영 안 함", () => {
+  const { graph, log } = buildGraph(street([37.651, 127.06 + LON_5M * 8]));
+  assert.equal(graph.edges.length, 1);
+  assert.match(log[0], /건너뜀/);
+});
+
+/* ---------- 직접 넣은 길 ---------- */
+
+test("직접 넣은 길: 양 끝이 가장 가까운 노드에 붙고, 지름길이 됨", () => {
+  const manual: ManualEdge[] = [{
+    id: "test-tunnel", name: "시험 지하통로", kind: "underground", cover: 1,
+    coords: [[37.6501, 127.0591], [37.6515, 127.0598], [37.6521, 127.0601]], // 1 근처 → 9 근처
+    memo: { checked_on: null, source: "테스트" },
+  }];
+  const { graph, log } = buildGraph(sample, { manualEdges: manual });
+  const m = graph.edges.find((e) => e.manual_id === "test-tunnel")!;
+  assert.equal(m.a, "1");
+  assert.equal(m.b, "9");
+  assert.equal(m.source, "manual");
+  assert.equal(m.osm_way, null);
+  assert.equal(m.cover, 1);
+  assert.deepEqual(m.geom[0], graph.nodes["1"], "geom 첫 점은 붙은 노드");
+  assert.deepEqual(m.geom.at(-1), graph.nodes["9"]);
+  assert.equal(m.geom.length, 5, "노드 + 좌표 3개 + 노드");
+  assert.match(log.at(-1)!, /test-tunnel/);
+});
+
+test("직접 넣은 길: 너무 멀면 경고, 양 끝이 같은 노드면 건너뜀", () => {
+  const far: ManualEdge = {
+    id: "far", name: "먼 길", kind: "indoor", cover: 1,
+    coords: [[37.64, 127.059], [37.6501, 127.0591]], memo: { checked_on: null, source: "테스트" },
+  };
+  const same: ManualEdge = { ...far, id: "same", coords: [[37.6501, 127.0591], [37.6502, 127.0592]] };
+  const { graph, log } = buildGraph(sample, { manualEdges: [far, same] });
+  assert.match(log.find((l) => l.includes('"far"'))!, /확인 필요/);
+  assert.match(log.find((l) => l.includes('"same"'))!, /건너뜀/);
+  assert.ok(!graph.edges.some((e) => e.manual_id === "same"));
+});
+
+test("projectOnPolyline / slicePolyline", () => {
+  const geom: [number, number][] = [[37.65, 127.06], [37.651, 127.06], [37.652, 127.06]];
+  const p = projectOnPolyline([37.6515, 127.06 + LON_5M], geom);
+  assert.ok(Math.abs(p.dist - 5) < 0.05);
+  assert.ok(Math.abs(p.along - ONE_MILLI_DEG_LAT * 1.5) < 0.05);
+  const part = slicePolyline(geom, 50, 150);
+  assert.equal(part.length, 3, "중간 꼭짓점 포함");
+  assert.ok(Math.abs(haversine(part[0], part[1]) + haversine(part[1], part[2]) - 100) < 0.01);
 });
