@@ -51,6 +51,7 @@
   position: relative;
   height: min(78vh, 760px);
   min-height: 460px;
+  scroll-margin-top: 8px;
   border-radius: 18px;
   overflow: hidden;
   background: var(--paper);
@@ -65,10 +66,10 @@
 
 /* 지붕 데이터가 아직 적다는 안내 (지도 왼쪽 위, 작게) */
 .collecting {
-  /* 오른쪽 위: 왼쪽 위 확대 버튼, 오른쪽 아래 OSM 표기와 안 겹침 */
+  /* 오른쪽 위 지도 종류 버튼 아래: 왼쪽 확대 버튼, 오른쪽 아래 OSM 표기와 안 겹침 */
   position: absolute;
   right: 12px;
-  top: 12px;
+  top: 60px;
   z-index: 600;
   margin: 0;
   max-width: calc(100% - 80px);
@@ -81,6 +82,39 @@
   line-height: 1.35;
   font-weight: 700;
   pointer-events: none;
+}
+
+/* 출발·도착을 고르는 중: 지도 아래쪽 가운데 안내 */
+.pickBanner {
+  position: absolute;
+  left: 50%;
+  bottom: 30px;
+  transform: translateX(-50%);
+  z-index: 600;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  white-space: nowrap;
+  padding: 6px 6px 6px 8px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--card);
+  font-weight: 700;
+  font-size: 15px;
+  box-shadow: 0 2px 0 rgb(22 25 29 / 0.25);
+}
+
+.pickBanner .pinFrom,
+.pickBanner .pinTo {
+  border-color: var(--card);
+}
+
+.pickBanner button {
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border-color: transparent;
+  font-size: 14px;
 }
 
 .collecting span {
@@ -216,19 +250,61 @@
 
 /* ---------- 경로 카드 ---------- */
 
+.cards {
+  display: grid;
+  gap: 8px;
+}
+
+/* 경로 카드: 누르면 지도에 진하게. 고른 카드만 진한 테두리 */
 .card {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: var(--ink);
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: 14px;
-  padding: 14px 16px;
+  padding: 12px 14px;
+  cursor: pointer;
+}
+
+.card[aria-pressed="false"] {
+  color: var(--mute);
+}
+
+.card[aria-pressed="false"] .strip {
+  opacity: 0.45;
+}
+
+.card[aria-pressed="true"] {
+  border: 2px solid var(--ink);
+  padding: 11px 13px;
+}
+
+.card:focus-visible {
+  outline: 3px solid var(--wet);
+  outline-offset: 2px;
 }
 
 .cardTitle {
-  margin: 0 0 6px;
   font-size: 16px;
+  font-weight: 700;
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.cardOn {
+  margin-left: auto;
+  font-style: normal;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--card);
 }
 
 .swShort,
@@ -240,7 +316,7 @@
 }
 
 .swShort {
-  background: repeating-linear-gradient(90deg, var(--ink) 0 2px, transparent 2px 6px);
+  background: #7d848b;
 }
 
 .swDry {
@@ -251,70 +327,133 @@
   display: flex;
   flex-wrap: wrap;
   gap: 4px 18px;
-  margin: 0;
 }
 
-.nums div {
+.nums > span {
   display: flex;
-  flex-direction: column-reverse;
+  flex-direction: column;
 }
 
-.nums dt {
-  font-size: 13px;
-  color: var(--mute);
-}
-
-.nums dd {
-  margin: 0;
-  font-size: 24px;
+.nums b {
+  font-size: 22px;
   font-weight: 900;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
+.nums small {
+  font-size: 13px;
+  color: var(--mute);
+}
+
 .strip {
   display: flex;
-  height: 14px;
-  border-radius: 7px;
+  height: 10px;
+  border-radius: 5px;
   overflow: hidden;
-  margin-top: 10px;
   background: var(--line);
 }
 
-/* 지하·실내로 들어가고 나오는 곳 */
-.doors {
+/* ---------- 가는 길 (단계 목록) ---------- */
+
+.steps ol {
   list-style: none;
-  margin: 12px 0 0;
+  margin: 0;
   padding: 0;
   display: grid;
-  gap: 6px;
+}
+
+.stepsTitle {
+  margin: 0 0 6px;
+  font-size: 16px;
+}
+
+.stepsTitle small {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--mute);
+  margin-left: 6px;
+}
+
+.steps li {
+  border-top: 1px solid var(--line);
+}
+
+.steps li:first-child {
+  border-top: 0;
+}
+
+.stepEnd,
+.steps button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
   font-size: 14px;
 }
 
-.doors li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 8px;
+.stepEnd {
+  font-weight: 700;
 }
 
-.doors b {
-  font-size: 12px;
-  padding: 1px 7px;
-  border-radius: 999px;
+.stepEnd .pinFrom,
+.stepEnd .pinTo {
+  transform: scale(0.8);
+}
+
+.steps button {
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--ink);
+  background: none;
+  border: 0;
+  border-radius: 8px;
+  padding: 4px 6px;
+  margin: 0 -6px;
+  cursor: pointer;
+}
+
+.steps button:hover {
+  background: var(--paper);
+}
+
+.steps button:focus-visible {
+  outline: 3px solid var(--wet);
+}
+
+/* 걷는 구간: 그 구간 색의 짧은 세로 막대 */
+.stepLine {
+  flex: none;
+  width: 6px;
+  height: 24px;
+  margin: 0 9px;
+  border-radius: 3px;
+  outline: 1.5px solid var(--ink);
+}
+
+/* 출입구: 지도 배지와 같은 모양 */
+.stepDoor {
+  flex: none;
+  min-width: 24px;
+  height: 22px;
+  padding: 0 5px;
+  border-radius: 6px;
   background: var(--dry);
   border: 1.5px solid var(--ink);
-}
-
-.doors small {
-  flex-basis: 100%;
-  padding-left: 2px;
-  color: var(--mute);
+  font-style: normal;
   font-size: 12px;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
-.doorUnknown {
-  color: #9a2b12;
+.stepDoorUnknown {
+  background: #fff;
+  border-style: dashed;
 }
 
 .strip span {
@@ -334,8 +473,8 @@
   background: repeating-linear-gradient(90deg, var(--dry) 0 4px, var(--wet) 4px 8px);
 }
 
-.dash {
-  background: repeating-linear-gradient(90deg, var(--ink) 0 2px, transparent 2px 6px);
+.gray {
+  background: #7d848b;
 }
 
 /* ---------- 범례 ---------- */

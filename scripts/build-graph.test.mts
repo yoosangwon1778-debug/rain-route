@@ -256,6 +256,33 @@ test("직접 넣은 지하 길: 끝 가까이(60m 안)에 출입구가 있으면
   assert.match(line, /입구 위치 확인 필요/, "출입구 없는 쪽은 경고");
 });
 
+test("건물 출입구: 건물 이름으로 'OO 입구', 실내 길이 지하철 출입구처럼 붙음, 비상구는 뺌", () => {
+  const data = {
+    elements: [
+      ...sample.elements,
+      node(40, 37.6521, 127.0612, { entrance: "main" }),
+      node(41, 37.6523, 127.0612), node(42, 37.6523, 127.0614),
+      node(43, 37.6524, 127.0612, { entrance: "emergency" }),
+      way(200, [40, 41, 42, 40], { building: "yes", name: "909동" }),
+    ],
+  };
+  const manual: ManualEdge[] = [{
+    id: "lobby", name: "로비 통로", kind: "indoor", cover: 1,
+    coords: [[37.6522, 127.0601], [37.6521, 127.0611]], // 9 근처 → 909동 입구 9m 옆
+    memo: { checked_on: null, source: "테스트" },
+  }];
+  const { graph, log } = buildGraph(data, { manualEdges: manual });
+  const doors = graph.pois.filter((p) => p.kind === "building_entrance");
+  assert.equal(doors.length, 1, "비상구(emergency)는 빠짐");
+  assert.equal(doors[0].name, "909동 입구");
+  assert.ok(doors[0].node);
+  const m = graph.edges.find((e) => e.manual_id === "lobby")!;
+  assert.equal(m.b, doors[0].node);
+  assert.ok(graph.edges.some((e) => e.source === "entrance" && e.name === "909동 입구 앞"));
+  assert.match(log.find((l) => l.includes('"lobby"'))!, /909동 입구/);
+  assert.ok(!graph.edges.some((e) => e.osm_way === 200), "건물 외곽선은 길이 아님");
+});
+
 test("직접 넣은 지붕 길(roof)은 출입구에 붙지 않음", () => {
   const manual: ManualEdge[] = [{
     id: "roof", name: "지붕 길", kind: "roof", cover: 1,

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  edgeCost, findRoutes, formatMinutes, nearestNode, prepareGraph, rainMl, routeEntrances, shortestPath, stepGeometry, verdictText,
+  edgeCost, findRoutes, formatMinutes, nearestNode, prepareGraph, rainMl, routeEntrances, routeLegs, legText, shortMinutes, shortestPath, stepGeometry, verdictText,
 } from "./routing.ts";
 import type { Graph, GraphEdge, LatLon } from "./types.ts";
 
@@ -225,4 +225,32 @@ test("실제 데이터: 기본 쌍의 덜 젖는 경로는 출구로 들어가�
   assert.equal(doors.length, 2);
   assert.ok(doors[0].enter && !doors[1].enter);
   for (const d of doors) assert.match(d.label ?? "", /번 출구$/);
+});
+
+test("routeLegs: 젖는 정도·실내 여부로 묶고 출입구 단계를 끼움, 문장", () => {
+  //  S ─비 50─ E ─출구 앞 5─ A ═지하 100═ B ─지붕 40─ C ─비 30─ T
+  const graph = g([
+    ["S", "E", 50, 0], ["E", "A", 5, 0], ["A", "B", 100, 1, "underground"], ["B", "C", 40, 1, "roof"], ["C", "T", 30, 0],
+  ]);
+  graph.pois = [{ kind: "subway_entrance", name: "3", at: graph.nodes["A"], node: "A" }];
+  graph.edges[0].name = "동일로";
+  graph.edges[1].name = "3번 출구 앞";
+  graph.edges[1].source = "entrance";
+  graph.edges[2].name = "환승통로";
+  const rg = prepareGraph(graph);
+  const legs = routeLegs(rg, shortestPath(rg, "S", "T", 0)!, graph.pois);
+  assert.deepEqual(legs.map(legText), [
+    "동일로 따라 55m, 비 맞음",
+    "3번 출구로 들어감",
+    "환승통로 100m, 안 젖음",
+    "여기서 나옴 (입구 위치 확인 필요)",
+    "지붕 아래 40m, 안 젖음",
+    "걸어서 30m, 비 맞음",
+  ]);
+  const walk = legs[0];
+  assert.ok(walk.type === "walk" && walk.points.length === 3);
+  const door = legs[1];
+  assert.ok(door.type === "door" && door.door.short === "3");
+  assert.equal(shortMinutes(0.03), "2초");
+  assert.equal(shortMinutes(2.5), "2분 30초");
 });

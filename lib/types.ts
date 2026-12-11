@@ -1,6 +1,6 @@
 /**
  * graph.json 형태. scripts/build-graph.mts 가 만들고, 웹(lib/routing.ts)이 읽는다.
- * 타입과, 스크립트·웹이 같이 쓰는 작은 상수만 둔다.
+ * 타입과, 스크립트·웹이 같이 쓰는 작은 상수·함수만 둔다.
  */
 
 /** [위도, 경도] */
@@ -42,7 +42,16 @@ export type GraphEdge = {
   manual_id?: string;
 };
 
-export type PoiKind = "subway_entrance" | "shelter";
+export type PoiKind = "subway_entrance" | "building_entrance" | "shelter";
+
+/** 실내·지하 길의 입구로 쓰는 POI */
+export const ENTRANCE_KINDS: readonly PoiKind[] = ["subway_entrance", "building_entrance"];
+
+/** 화면과 기록에 쓰는 출입구 이름: 지하철 "3" → "3번 출구", 건물 → "909동 입구" */
+export function entranceLabel(p: Poi): string {
+  if (p.kind === "subway_entrance") return p.name ? (/^\d+$/.test(p.name) ? `${p.name}번 출구` : p.name) : "지하철 출구";
+  return p.name ?? "건물 입구";
+}
 
 export type Poi = {
   kind: PoiKind;

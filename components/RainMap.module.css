@@ -8,21 +8,93 @@
   width: 100%;
   height: 100%;
   background: var(--paper);
-  font: inherit;
 }
 
-/* 출발이나 도착을 고르는 중 */
+/* 출발이나 도착을 고르는 중: 카카오 지도는 안쪽 div에 커서를 정하므로 모두 덮어씀 */
 .picking .map,
-.picking .map :global(.leaflet-interactive) {
-  cursor: crosshair;
+.picking .map * {
+  cursor: crosshair !important;
 }
 
-.map :global(.leaflet-control-attribution) {
+/* 경로 데이터 출처 (바탕 지도 출처는 카카오가 지도 안에 표시) */
+.osm {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  margin: 0;
+  padding: 2px 8px;
   font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink);
   background: rgb(251 251 249 / 0.88);
+  border-top-left-radius: 6px;
 }
 
-.map :global(.leaflet-tooltip) {
-  font: 13px/1.4 var(--font-gothic), sans-serif;
-  color: var(--ink);
+.osm a {
+  color: inherit;
+}
+
+.loading,
+.problem {
+  width: 100%;
+  height: 100%;
+  background: var(--paper);
+}
+
+.loading {
+  display: grid;
+  place-items: center;
+  color: var(--mute);
+}
+
+.problem {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 24px 28px;
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+.problemTitle {
+  margin: 0 0 8px;
+  font-size: 18px;
+  font-weight: 900;
+}
+
+.problem ul {
+  margin: 0;
+  padding-left: 1.2em;
+  color: var(--mute);
+}
+
+/* 일반 지도 / 스카이뷰 전환 (오른쪽 위) */
+.kinds {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 3;
+  display: flex;
+  padding: 3px;
+  gap: 3px;
+  border-radius: 12px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  box-shadow: 0 1px 0 rgb(22 25 29 / 0.15);
+}
+
+.kinds button {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 9px;
+  font-size: 14px;
+  background: transparent;
+  color: var(--mute);
+}
+
+.kinds button[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--card);
 }

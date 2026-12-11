@@ -17,7 +17,7 @@
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { ENCLOSED_KINDS } from "../lib/types.ts";
+import { ENCLOSED_KINDS, ENTRANCE_KINDS, entranceLabel } from "../lib/types.ts";
 import type { Graph, GraphEdge, LatLon, ManualEdge, ManualEdgesFile, Overrides, Poi } from "../lib/types.ts";
 
 export type Tags = Record<string, string>;
@@ -181,12 +181,24 @@ export function buildGraph(data: { elements: OsmElement[] }, opts: BuildOptions 
   const ways: OsmWay[] = [];
   const pois: Poi[] = [];
 
+  // 건물 출입구 이름을 만들려고: 점 id → 그 점이 붙은 건물 이름
+  const buildingOf = new Map<number, string>();
+  for (const el of data.elements) {
+    if (el.type === "way" && el.tags?.building && el.tags.name) for (const n of el.nodes) buildingOf.set(n, el.tags.name);
+  }
+
   for (const el of data.elements) {
     if (el.type !== "node") continue;
     nodes.set(el.id, [el.lat, el.lon]);
     const t = el.tags ?? {};
     if (t.railway === "subway_entrance") {
       pois.push({ kind: "subway_entrance", name: t.name || t.ref || null, at: [el.lat, el.lon] });
+    } else if (t.entrance && !/^(no|emergency|garage|service)$/.test(t.entrance) && !/^(no|private)$/.test(t.access ?? "")) {
+      const raw = buildingOf.get(el.id);
+      const bld = raw && /^\d+$/.test(raw) ? `${raw}동` : raw; // 아파트 동 번호만 있는 이름 "209" → "209동"
+      const ref = t.ref ? `${t.ref}번 ` : "";
+      const name = t.name || (bld ? `${bld} ${ref}입구` : t.ref ? `${t.ref}번 입구` : null);
+      pois.push({ kind: "building_entrance", name, at: [el.lat, el.lon] });
     } else if (t.shelter === "yes" || t.amenity === "shelter") {
       pois.push({ kind: "shelter", name: t.name ?? null, at: [el.lat, el.lon] });
     }
@@ -309,7 +321,7 @@ export function buildGraph(data: { elements: OsmElement[] }, opts: BuildOptions 
   }
 
   // 직접 넣은 길: 양 끝을 붙인다
-  //  - 지하·실내 길이고 끝에서 60m 안에 지하철 출입구가 있으면 → 출입구에 붙이고, 출입구는 가장 가까운 보도 노드와 짧게 잇는다
+  //  - 지하·실내 길이고 끝에서 60m 안에 출입구(지하철·건물)가 있으면 → 출입구에 붙이고, 출입구는 가장 가까운 보도 노드와 짧게 잇는다
   //  - 아니면 → 가장 가까운 기존 노드에 붙인다
   const entranceNode = new Map<number, number>(); // pois 번호 → 노드 id
   const nearestGraphNode = (p: LatLon) => {
@@ -319,7 +331,6 @@ export function buildGraph(data: { elements: OsmElement[] }, opts: BuildOptions 
     }
     return { id, d };
   };
-  const entranceLabel = (p: Poi) => (p.name ? (/^\d+$/.test(p.name) ? `${p.name}번 출구` : p.name) : "출입구");
   const attachEntrance = (pi: number): number => {
     const known = entranceNode.get(pi);
     if (known !== undefined) return known;
@@ -343,7 +354,7 @@ export function buildGraph(data: { elements: OsmElement[] }, opts: BuildOptions 
       if (enclosed) {
         let pi = -1, d = Infinity;
         pois.forEach((poi, i) => {
-          if (poi.kind !== "subway_entrance") return;
+          if (!ENTRANCE_KINDS.includes(poi.kind)) return;
           const dd = haversine(p, poi.at);
           if (dd < d) { d = dd; pi = i; }
         });
@@ -419,7 +430,7 @@ export function summarize({ graph, stats, log }: BuildResult): string {
   }
   lines.push(`연결 덩어리 ${stats.components}개 중 가장 큰 것만 남김 (노드 ${stats.keptNodes}/${stats.allNodes}개)`);
   const count = (k: string) => graph.pois.filter((p) => p.kind === k).length;
-  lines.push(`POI: 쉘터 ${count("shelter")}개, 지하철 출입구 ${count("subway_entrance")}개`);
+  lines.push(`POI: 쉘터 ${count("shelter")}개, 지하철 출입구 ${count("subway_entrance")}개, 건물 출입구 ${count("building_entrance")}개`);
   lines.push(...log);
   return lines.join("\n");
 }

@@ -15,6 +15,11 @@
   way["amenity"="shelter"];
   // 지하철 출입구 (점 데이터)
   node["railway"="subway_entrance"];
-);
+  // 건물 출입구 (점 데이터): 실내 길의 입구로 쓴다. 비상구·차고·출입 금지는 뺌
+  node["entrance"]["entrance"!~"^(no|emergency|garage|service)$"]["access"!~"^(no|private)$"];
+)->.base;
+// 건물 출입구가 붙은 건물 (이름으로 "OO 입구"를 만들려고)
+way(bn.base)["building"]->.bld;
+(.base; .bld;);
 (._;>;);
 out body;

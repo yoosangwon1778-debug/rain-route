@@ -11,7 +11,7 @@
 
 ## 기술 스택 (결정됨)
 - Next.js (App Router) + TypeScript로 처음부터 시작한다. JS나 Vite를 거치지 않는다.
-- 지도: react-leaflet 또는 MapLibre (클라이언트 컴포넌트, dynamic import로 SSR 끔).
+- 지도: 카카오맵 (`react-kakao-maps-sdk`, 클라이언트 컴포넌트, dynamic import로 SSR 끔). 바탕 지도만 카카오, 경로 계산은 OSM 그래프. 키는 `.env.local`의 `NEXT_PUBLIC_KAKAO_MAP_KEY`(JavaScript 키, 값은 어디에도 적거나 출력하지 않음), 카카오 개발자 콘솔에 도메인(http://localhost:3000, 배포 주소) 등록 필요. 화면에 "경로 데이터 © OpenStreetMap contributors" 표기 유지.
 - 기상청 API는 Next.js API 라우트(Route Handler)로 프록시, 키는 환경변수.
 - 배포: Vercel.
 - prototype/index.html 의 경로 계산 로직을 TypeScript 모듈(lib/routing.ts 등)로 옮기고, graph.json 형태를 타입으로 정의한다.
@@ -39,6 +39,7 @@
 - `scripts/build-graph.mts`: Overpass JSON → `graph.json` (nodes, edges{a,b,len,cover,kind,name,osm_way,geom}, pois). 외부 라이브러리 없음. 범위(bbox)는 `query.overpassql`에서 읽어 **범위 밖 점을 잘라 낸다** (Overpass가 걸친 길의 바깥 점까지 줘서 교차점 없는 긴 꼬리가 생기기 때문).
 - 그래프 만드는 순서: OSM 구간 → 가장 큰 연결망만 → 쉘터 반영 → 직접 넣은 길 붙이기 (뒤 두 개가 본 연결망에 붙게).
 - 쉘터 POI(현재 2개)는 가장 가까운 구간(30m 이내)을 잘라 10m만 cover 0.8, kind `shelter`.
+- 건물 출입구(`entrance=*`, 비상구·차고·출입 금지 제외)도 받아 `building_entrance` POI로 두고, 지하철 출입구와 똑같이 실내·지하 길의 입구로 쓴다(`ENTRANCE_KINDS`). 이름은 붙은 건물 이름으로 "909동 입구"(숫자만이면 "동"을 붙임).
 - 지하철 출입구 22개는 POI로 둔다 (결정됨, 12/11). 지하·실내 manual-edge(kind가 `ENCLOSED_KINDS` = indoor·underground·passage)의 끝에서 60m 안에 있으면 그 출입구에 붙이고, 출입구 노드는 가까운 보도와 `source: "entrance"` 짧은 구간으로 잇는다. 출입구 POI에 `node`가 생긴다. 실내·지하로 들어가는 경로에는 입구가 반드시 있어야 한다(사용자 요청).
 - `data/manual-edges.json`: OSM에 없는 길(환승통로, 연결통로). 좌표 목록 + cover + kind + name + memo{checked_on, source, note}. 양 끝은 가장 가까운 기존 노드에 붙고, 50m 넘게 떨어지면 경고. 지금은 노원역 4·7호선 환승통로 하나(대략 좌표, 사용자가 나중에 현장 확인).
 - 가림 판정 규칙은 `coverOf()` 한 곳. 수동 보정은 `data/overrides.json` (OSM way id → {cover, kind}), 있으면 자동으로 읽는다.
@@ -48,9 +49,10 @@
 
 ## 현재 단계
 - 완료: Next.js 프로젝트 생성, 상계동 graph.json 생성(노드 1,841 · 구간 2,516 · 136.2km), 경로 로직 `lib/routing.ts` 이전 + 쉘터·직접 넣은 길, 지도 화면.
-- 지도 화면: `app/page.tsx` → `components/RouteApp.tsx`(상태, `/data/graph.json` fetch) → `components/RainMap.tsx`(react-leaflet, `next/dynamic` `ssr: false`). 바탕 타일은 원래 색(흑백은 가시성이 떨어져 뺌), 비 애니메이션 없음(거슬린다는 의견), 오른쪽 위 "지붕 정보 수집 중" 안내, 강수량은 선택 상자 모의값(빗물 mL 계산에만 씀).
-- 출발·도착 고르기: 오른쪽 출발 칸(또는 도착 칸)을 누르고 지도를 한 번 누르면 그 칸이 바뀐다. 칸을 안 누르고 지도를 누르면 안내만 나온다.
-- 경로가 지하·실내로 들어가고 나오는 곳은 `routeEntrances()`(lib/routing.ts)로 찾아 지도 표시("들어감 3번 출구")와 카드 문장으로 보여 준다. 출구를 모르면 "입구 위치를 아직 몰라요".
+- 지도 화면: `app/page.tsx` → `components/RouteApp.tsx`(상태, `/data/graph.json` fetch) → `components/RainMap.tsx`(카카오맵, `next/dynamic` `ssr: false`, 키가 없거나 SDK가 안 뜨면 원인 안내를 지도 자리에 띄움). 최대 확대(level 1)까지 허용, 경로 선에는 진한 테두리(카카오 큰길 색과 구분), 비 애니메이션 없음(거슬린다는 의견), 오른쪽 위 "지붕 정보 수집 중" 안내, 강수량은 선택 상자 모의값(빗물 mL 계산에만 씀).
+- 출발·도착 고르기: 오른쪽 출발 칸(또는 도착 칸)을 누르고 지도를 한 번 누르면 그 칸이 바뀐다. 칸을 안 누르고 지도를 누르면 안내만 나온다. 고르는 동안 지도 아래쪽에 "지도를 눌러 출발 지정" 안내(취소 버튼), 한 줄 화면(≤900px)에서는 칸을 누르면 지도로 스크롤.
+- 경로 표시는 네이버·카카오 도보 길찾기 방식: 고른 경로 하나만 진하게(흰+진한 테두리 위에 구간별 노랑·파랑), 다른 경로는 얇은 회색. 기본은 덜 젖는 경로, 오른쪽 카드나 회색 선을 누르면 바뀐다. 경로가 바뀌면 지도를 경로 전체에 맞춘다. 지도 위 글은 줄인다: 말풍선은 경로 가운데 하나("+2초 · 비 86%↓"), 출입구는 번호만 적힌 작은 배지(출입구 위로 띄워 카카오 지도의 출구 그림을 가리지 않음), 출발·도착은 작은 핀. 지하철·건물 출입구 점은 그리지 않는다(카카오 출구 그림이 보이게). 오른쪽 위 일반 지도/스카이뷰 전환.
+- 경로가 지하·실내로 들어가고 나오는 곳은 `routeEntrances()`로, 단계 목록은 `routeLegs()` + `legText()`(lib/routing.ts)로 만든다("걸어서 29m, 비 맞음" → "3번 출구로 들어감" → "노원역 4·7호선 환승통로 267m, 안 젖음" → "2번 출구로 나옴"). 단계를 누르면 지도가 그 구간으로(출입구는 level 1로) 간다. 출구를 모르면 "여기서 들어감 (입구 위치 확인 필요)".
 - 기본 출발·도착은 좌표로 저장(`DEFAULT_FROM` · `DEFAULT_TO`, 노원역 3번 출구 쪽 → 2번 출구 쪽)하고 가장 가까운 노드에 붙인다. 환승통로를 지나 덜 젖는 경로가 최단과 다르게 보이는 쌍 (+2초, 86% 감소, 3번 출구로 들어가 2번 출구로 나옴).
 - 화면 확인은 헤드리스 크롬 + CDP(모바일 흉내 390×844). `--window-size`만 쓰면 최소 창 너비 때문에 모바일이 잘려 보인다.
 - 다음: 5단계 (현재 단계 정리, 구간 종류별 km, 보강할 곳 목록).

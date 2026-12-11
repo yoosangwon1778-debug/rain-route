@@ -15,14 +15,12 @@
     "build:graph": "node scripts/build-graph.mts data/sanggye.osm.json data/graph.json data/overrides.json"
   },
   "dependencies": {
-    "leaflet": "^1.9.4",
     "next": "16.5.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "react-leaflet": "^5.0.0"
+    "react-kakao-maps-sdk": "^1.2.2"
   },
   "devDependencies": {
-    "@types/leaflet": "^1.9.23",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",

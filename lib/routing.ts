@@ -8,7 +8,7 @@
  *
  * 외부 라이브러리 없음. 브라우저와 Node(테스트) 둘 다에서 돈다.
  */
-import { ENCLOSED_KINDS } from "./types.ts";
+import { ENCLOSED_KINDS, ENTRANCE_KINDS, entranceLabel } from "./types.ts";
 import type { Graph, GraphEdge, LatLon, Poi } from "./types.ts";
 
 export const WALK_M_PER_MIN = 75;
@@ -245,42 +245,116 @@ export type RouteEntrance = {
   at: LatLon;
   /** "3번 출구" 같은 이름. 모르면 null (입구 위치 확인 필요) */
   label: string | null;
+  /** 지도 배지에 쓰는 짧은 이름: 지하철 출구는 번호만 ("3"), 건물은 "909동 입구" */
+  short: string | null;
   /** 들어가거나 나오는 길 이름 (예: 노원역 4·7호선 환승통로) */
   via: string | null;
 };
 
 const isEnclosed = (e: GraphEdge) => ENCLOSED_KINDS.includes(e.kind);
 
-export const entranceName = (p: Poi) => (p.name ? (/^\d+$/.test(p.name) ? `${p.name}번 출구` : p.name) : "출입구");
 
 /** 경로에서 지하·실내로 들어가고 나오는 곳 (지붕·쉘터·차양은 입구가 필요 없어서 뺌) */
 export function routeEntrances(rg: RoutingGraph, route: Route, pois: Poi[]): RouteEntrance[] {
   const out: RouteEntrance[] = [];
   const at = (id: string) => rg.coords[rg.index.get(id)!];
-  const label = (id: string): string | null => {
+  const poiAt = (id: string): Poi | null => {
     const own = pois.find((p) => p.node === id);
-    if (own) return entranceName(own);
+    if (own) return own;
     const here = at(id);
     const cos = Math.cos((here[0] * Math.PI) / 180);
     let best: Poi | null = null, bestM = Infinity;
     for (const p of pois) {
-      if (p.kind !== "subway_entrance") continue;
+      if (!ENTRANCE_KINDS.includes(p.kind)) continue;
       const dy = p.at[0] - here[0], dx = (p.at[1] - here[1]) * cos;
       const m = Math.sqrt(dy * dy + dx * dx) * 111194.93;
       if (m < bestM) { bestM = m; best = p; }
     }
-    return best && bestM <= ENTRANCE_NEAR_M ? entranceName(best) : null;
+    return best && bestM <= ENTRANCE_NEAR_M ? best : null;
+  };
+  const make = (enter: boolean, node: string, via: string | null): RouteEntrance => {
+    const p = poiAt(node);
+    const short = p ? (p.kind === "subway_entrance" && p.name && /^\d+$/.test(p.name) ? p.name : entranceLabel(p)) : null;
+    return { enter, node, at: at(node), label: p ? entranceLabel(p) : null, short, via };
   };
   route.steps.forEach((s, i) => {
     const inside = isEnclosed(s.edge);
     const before = i > 0 && isEnclosed(route.steps[i - 1].edge);
-    if (inside && !before) out.push({ enter: true, node: s.from, at: at(s.from), label: label(s.from), via: s.edge.name });
-    if (!inside && before) {
-      const prev = route.steps[i - 1].edge;
-      out.push({ enter: false, node: s.from, at: at(s.from), label: label(s.from), via: prev.name });
-    }
+    if (inside && !before) out.push(make(true, s.from, s.edge.name));
+    if (!inside && before) out.push(make(false, s.from, route.steps[i - 1].edge.name));
   });
   const last = route.steps.at(-1);
-  if (last && isEnclosed(last.edge)) out.push({ enter: false, node: last.to, at: at(last.to), label: label(last.to), via: last.edge.name });
+  if (last && isEnclosed(last.edge)) out.push(make(false, last.to, last.edge.name));
   return out;
+}
+
+/* ---------- 단계 목록 (길찾기 화면의 "○○ 따라 120m") ---------- */
+
+export type Wetness = "wet" | "half" | "dry";
+export const wetnessOf = (cover: number): Wetness => (cover >= 1 ? "dry" : cover > 0 ? "half" : "wet");
+
+export type RouteLeg =
+  | { type: "walk"; name: string | null; length: number; wet: Wetness; enclosed: boolean; points: LatLon[] }
+  | { type: "door"; door: RouteEntrance };
+
+/**
+ * 경로를 단계로 나눈다: 젖는 정도와 실내·지하 여부가 같은 구간끼리 묶고, 실내·지하를 드나드는 곳에 출입구 단계를 넣는다.
+ * 묶음의 이름은 그 안에서 가장 긴 길의 이름. 출입구 앞 짧은 연결 구간("3번 출구 앞")의 이름은 쓰지 않는다
+ */
+export function routeLegs(rg: RoutingGraph, route: Route, pois: Poi[]): RouteLeg[] {
+  const doors = routeEntrances(rg, route, pois);
+  const doorAt = (node: string, enter: boolean) => doors.find((d) => d.node === node && d.enter === enter);
+  const legs: RouteLeg[] = [];
+  let cur: { wet: Wetness; enclosed: boolean; length: number; points: LatLon[]; names: Map<string, number> } | null = null;
+  const flush = () => {
+    if (!cur) return;
+    let name: string | null = null, best = 0;
+    for (const [n, len] of cur.names) if (len > best) { best = len; name = n; }
+    legs.push({ type: "walk", name, length: cur.length, wet: cur.wet, enclosed: cur.enclosed, points: cur.points });
+    cur = null;
+  };
+  route.steps.forEach((s, i) => {
+    const wet = wetnessOf(s.edge.cover);
+    const enclosed = isEnclosed(s.edge);
+    const prevEnclosed = i > 0 && isEnclosed(route.steps[i - 1].edge);
+    if (!cur || cur.wet !== wet || cur.enclosed !== enclosed) {
+      flush();
+      if (enclosed !== prevEnclosed) {
+        const d = doorAt(s.from, enclosed);
+        if (d) legs.push({ type: "door", door: d });
+      }
+      cur = { wet, enclosed, length: 0, points: [], names: new Map() };
+    }
+    cur.length += s.edge.len;
+    const g = stepGeometry(s);
+    cur.points.push(...(cur.points.length ? g.slice(1) : g));
+    if (s.edge.name && s.edge.source !== "entrance") cur.names.set(s.edge.name, (cur.names.get(s.edge.name) ?? 0) + s.edge.len);
+  });
+  flush();
+  const last = route.steps.at(-1);
+  if (last && isEnclosed(last.edge)) {
+    const d = doorAt(last.to, false);
+    if (d) legs.push({ type: "door", door: d });
+  }
+  return legs;
+}
+
+/** 단계 한 줄 문장 */
+export function legText(leg: RouteLeg): string {
+  if (leg.type === "door") {
+    const act = leg.door.enter ? "들어감" : "나옴";
+    return leg.door.label ? `${leg.door.label}로 ${act}` : `여기서 ${act} (입구 위치 확인 필요)`;
+  }
+  const m = Math.max(1, Math.round(leg.length));
+  const how = leg.wet === "dry" ? "안 젖음" : leg.wet === "half" ? "조금 젖음" : "비 맞음";
+  const where = leg.name
+    ? (leg.enclosed ? leg.name : `${leg.name} 따라`)
+    : leg.enclosed ? "실내·지하 통로" : leg.wet === "dry" ? "지붕 아래" : leg.wet === "half" ? "차양·쉘터 아래" : "걸어서";
+  return `${where} ${m}m, ${how}`;
+}
+
+/** 짧은 시간: 1분 안쪽은 "2초", 나머지는 formatMinutes */
+export function shortMinutes(m: number): string {
+  if (m < 1) return `${Math.round(m * 60)}초`;
+  return formatMinutes(m);
 }
