@@ -15,7 +15,8 @@
 - 기상청 API는 Next.js API 라우트(Route Handler)로 프록시, 키는 환경변수.
 - 배포: Vercel.
 - prototype/index.html 의 경로 계산 로직을 TypeScript 모듈(lib/routing.ts 등)로 옮기고, graph.json 형태를 타입으로 정의한다.
-- 아직 Next.js 프로젝트는 생성 전. 레포 루트에 create-next-app 으로 만든다 (prototype/, data/ 는 유지).
+- Next.js 16 프로젝트는 레포 루트에 만들어져 있다 (Tailwind 없음, CSS Modules/일반 CSS, ESLint). prototype/, data/ 는 유지.
+- 데이터 스크립트도 TypeScript(`scripts/*.mts`)로 통일했다. Python은 쓰지 않는다. Node 22.18+ 가 `.mts`를 바로 실행한다(타입 지우기, 그래서 tsconfig `erasableSyntaxOnly`: enum·namespace 같은 문법 금지).
 
 ## 핵심 컨셉 (결정됨)
 - 최단 경로 vs 덜 젖는 경로를 나란히 보여준다.
@@ -31,13 +32,17 @@
 
 ## 데이터
 - `data/query.overpassql`: 상계동 bbox (37.6480,127.0520,37.6680,127.0820) 보행로 + covered/tunnel/indoor + 쉘터 + 지하철 출입구.
-- `data/build_graph.py`: Overpass JSON → `graph.json` (nodes, edges{a,b,len,cover,kind,name,osm_way,geom}, pois) + 확인용 `graph.geojson`. 외부 라이브러리 없음.
-- 가림 판정 규칙은 `cover_of()` 한 곳. 수동 보정은 `overrides.json` (OSM way id → {cover, kind}).
+- 실행 순서: `npm run fetch:osm`(→ `data/sanggye.osm.json`) → `npm run build:graph`(→ `data/graph.json` + 확인용 `data/graph.geojson`) → `npm test`.
+- `scripts/fetch-osm.mts`: Overpass 요청. User-Agent가 없거나 기본값이면 406으로 거절당하니 헤더를 붙인다.
+- `scripts/build-graph.mts`: Overpass JSON → `graph.json` (nodes, edges{a,b,len,cover,kind,name,osm_way,geom}, pois). 외부 라이브러리 없음. 범위(bbox)는 `query.overpassql`에서 읽어 **범위 밖 점을 잘라 낸다** (Overpass가 걸친 길의 바깥 점까지 줘서 교차점 없는 긴 꼬리가 생기기 때문).
+- 가림 판정 규칙은 `coverOf()` 한 곳. 수동 보정은 `data/overrides.json` (OSM way id → {cover, kind}), 있으면 자동으로 읽는다.
+- 웹용 사본 `public/data/graph.json`은 `predev`/`prebuild`가 `scripts/copy-graph.mts`로 복사한다. `public/data/`는 커밋하지 않는다.
 - OSM의 지붕 태그는 매우 드물다. 수동 보강이 이 프로젝트의 차별점이다.
-- 원본 `*.osm.json` 은 커밋하지 않는다(.gitignore). `graph.json`, `overrides.json` 은 커밋한다.
+- 원본 `*.osm.json`, `graph.geojson` 은 커밋하지 않는다(.gitignore). `graph.json`, `overrides.json` 은 커밋한다.
 
 ## 현재 단계
-1단계: Overpass로 상계동 데이터를 받아 `build_graph.py` 로 graph.json 을 만들고, 프로토타입의 도식 그래프를 실제 좌표 그래프 + Leaflet 지도로 바꾸는 중.
+- 완료: Next.js 프로젝트 생성, 상계동 graph.json 생성(노드 1,835 · 구간 2,509 · 135.9km, 가림 0.36km).
+- 다음: 경로 로직을 `lib/types.ts` · `lib/routing.ts`로 옮기기(우선순위 큐 Dijkstra) → react-leaflet 지도 화면.
 
 ## 이후 단계
 - 쉘터·지하철 출입구 POI를 가까운 구간에 연결해 cover 반영.

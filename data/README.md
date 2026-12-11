@@ -1,30 +1,48 @@
-# 1단계: 상계동 실제 보행 지도 데이터 만들기
+# 상계동 실제 보행 지도 데이터 만들기
 
-목표는 OpenStreetMap(OSM)에서 상계동의 걸을 수 있는 길을 받아, 지금 프로토타입이 쓰는 형태의 경로 그래프(`graph.json`)로 바꾸는 것이에요. 필요한 건 브라우저와 Python 3뿐이고, API 키는 없어도 돼요.
+OpenStreetMap(OSM)에서 상계동의 걸을 수 있는 길을 받아, 경로 계산에 쓰는 그래프(`graph.json`)로 바꾸는 과정이에요. 필요한 건 Node.js(22.18 이상)뿐이고, API 키는 없어도 돼요.
 
-같은 폴더에 있는 파일:
+| 파일 | 하는 일 | 커밋 |
+|---|---|---|
+| `query.overpassql` | Overpass 쿼리 (상계동 범위, 보행로, 지붕·지하·실내 태그, 쉘터, 지하철 출입구) | O |
+| `sanggye.osm.json` | Overpass에서 받은 원본 | X (.gitignore) |
+| `graph.json` | 경로 그래프 (웹에서 쓰는 결과) | O |
+| `graph.geojson` | 확인용 지도 파일 | X (.gitignore) |
+| `overrides.json` | 직접 조사한 가림 정보 보정 (있을 때만) | O |
 
-- `query.overpassql`: Overpass 쿼리 (상계동 범위, 보행로, 지붕·지하·실내 태그, 쉘터, 지하철 출입구)
-- `build_graph.py`: OSM 데이터를 경로 그래프로 바꾸는 스크립트 (외부 라이브러리 필요 없음)
+스크립트는 `scripts/` 폴더에 있어요.
 
-## 1. 범위 확인하고 데이터 받기 (overpass turbo)
+- `scripts/fetch-osm.mts`: 쿼리로 원본 받기
+- `scripts/build-graph.mts`: 원본 → 그래프 변환 (외부 라이브러리 없음)
+- `scripts/build-graph.test.mts`: 변환 규칙 테스트
+- `scripts/copy-graph.mts`: `graph.json` → `public/data/graph.json` 복사
 
-1. https://overpass-turbo.eu 에 접속해요.
-2. 왼쪽 편집창 내용을 지우고 `query.overpassql` 내용을 붙여넣어요.
-3. 오른쪽 위 **실행(Run)** 을 누르면 지도에 길이 그려져요.
-4. 범위를 확인해요. 쿼리 3번째 줄 `bbox:37.6480,127.0520,37.6680,127.0820` 이 (남, 서, 북, 동) 좌표예요. 노원역과 상계역이 모두 들어오는지 보고, 넓히거나 좁히고 싶으면 이 숫자만 바꿔서 다시 실행하면 돼요. 처음엔 작게 시작하는 게 좋아요.
-5. **내보내기(Export) → 원본 데이터(raw OSM data)** 를 눌러 JSON으로 받아요. 파일 이름은 `sanggye.osm.json` 으로 저장해요.
-
-터미널이 편하면 이 방법도 돼요:
+## 한 번에 하기
 
 ```bash
-curl -X POST --data-urlencode "data@query.overpassql" \
-  https://overpass-api.de/api/interpreter -o sanggye.osm.json
+npm run fetch:osm      # data/sanggye.osm.json 받기 (30초~1분)
+npm run build:graph    # data/graph.json, data/graph.geojson 만들기
+npm test               # 변환 규칙 테스트
+```
+
+웹에서 쓰는 `public/data/graph.json`은 `npm run dev`와 `npm run build`가 시작될 때 자동으로 복사돼요(`predev`, `prebuild`). 그래서 `data/graph.json` 하나만 커밋하면 돼요.
+
+## 1. 범위 확인하고 데이터 받기
+
+범위는 `query.overpassql` 3번째 줄 `bbox:37.6480,127.0520,37.6680,127.0820` 이에요. 순서는 (남, 서, 북, 동)이에요. 이 숫자만 바꾸면 받는 범위와 그래프를 자르는 범위가 같이 바뀌어요(`build-graph`가 이 줄을 읽어요).
+
+눈으로 먼저 보고 싶으면 https://overpass-turbo.eu 에 쿼리를 붙여넣고 **실행(Run)** 을 눌러요. 노원역과 상계역이 모두 들어오는지 확인할 수 있어요.
+
+받는 건 `npm run fetch:osm` 이에요. 터미널에서 직접 받을 때는 User-Agent를 꼭 붙여요. 기본값이면 Overpass가 `406 Not Acceptable`로 거절할 때가 있어요.
+
+```bash
+curl -X POST -A "rain-route-dev/0.1" --data-urlencode "data@data/query.overpassql" \
+  https://overpass-api.de/api/interpreter -o data/sanggye.osm.json
 ```
 
 ## 2. 지붕 정보가 얼마나 있는지 먼저 눈으로 보기
 
-overpass turbo에서 쿼리를 아래처럼 바꿔 실행하면 지붕·지하·실내 태그가 붙은 길만 보여요. 아마 거의 없을 텐데, 그게 정상이에요. 이게 3단계(지붕 데이터 보강)의 출발점이에요.
+overpass turbo에서 쿼리를 아래처럼 바꿔 실행하면 지붕·지하·실내 태그가 붙은 길만 보여요. 거의 없는 게 정상이에요. 이게 지붕 데이터 보강의 출발점이에요.
 
 ```
 [out:json][bbox:37.6480,127.0520,37.6680,127.0820];
@@ -40,28 +58,39 @@ out body;
 
 ## 3. 경로 그래프로 변환하기
 
-받은 파일을 `build_graph.py` 와 같은 폴더에 두고 실행해요.
-
 ```bash
-python3 build_graph.py sanggye.osm.json graph.json
+npm run build:graph
 ```
 
-이런 요약이 나와요 (숫자는 예시):
+이런 요약이 나와요 (2026-12-11 실제 결과):
 
 ```
-노드 1840개, 구간 2610개, 전체 62.3km
-  open          60.10km (96.5%)
-  underground    1.20km ( 1.9%)
-  indoor         0.70km ( 1.1%)
-  roof           0.30km ( 0.5%)
-쉘터·출입구 지점 35개 (경로에는 아직 안 들어감, 2단계에서 연결)
+범위 [남,서,북,동] 37.648, 127.052, 37.668, 127.082 밖은 잘라 냄
+노드 1835개, 구간 2509개, 전체 135.9km
+  open         135.55km (99.7%)
+  roof           0.33km ( 0.2%)
+  underground    0.03km ( 0.0%)
+연결 덩어리 10개 중 가장 큰 것만 남김 (노드 1835/1860개)
+쉘터·출입구 지점 24개 (경로에는 아직 안 들어감, 다음 단계에서 연결)
 ```
 
 스크립트가 하는 일:
 
-- 보도, 횡단보도, 골목, 일반 도로처럼 걸을 수 있는 길만 남기고 `foot=no`, `access=private` 는 빼요.
+- 걸을 수 있는 길(`footway` `pedestrian` `path` `steps` `living_street` `residential` `service` `unclassified` `tertiary` `secondary` `primary` `corridor` `crossing`)과, 가림 태그가 있는 `highway` 길만 남겨요. `foot=no`, `access=no/private` 는 쿼리에서 빠져요.
+- **범위 밖 점은 잘라 내요.** Overpass는 범위에 걸친 길의 점을 범위 밖까지 전부 주는데, 밖에 있는 다른 길은 안 줘요. 그대로 두면 교차점 없는 긴 꼬리(최대 2.3km)가 생겨서 잘라요.
 - 길이 만나는 교차점에서 구간을 나누고, 위경도로 실제 거리(m)를 계산해요. 계단은 2배 길이로 쳐요.
-- 태그를 보고 가림 정도를 붙여요. `tunnel=yes`, `indoor=yes`, `highway=corridor`, `covered=yes` 는 1.0, `covered=partial` 은 0.5, 나머지는 0이에요. 규칙은 `cover_of()` 함수 하나만 고치면 바뀌어요.
+- 태그를 보고 가림 정도를 붙여요. 규칙은 `coverOf()` 함수 하나만 고치면 바뀌어요.
+
+  | 태그 | cover | kind |
+  |---|---|---|
+  | `tunnel=building_passage` | 1.0 | passage |
+  | `tunnel=yes` 또는 `highway=corridor` (`level`·`layer`가 음수) | 1.0 | underground |
+  | `tunnel=yes` 또는 `highway=corridor` (그 밖) | 1.0 | indoor |
+  | `indoor=yes/corridor` | 1.0 | indoor |
+  | `covered=yes/roof/arcade/colonnade` | 1.0 | roof |
+  | `covered=partial` | 0.5 | awning |
+  | 없음 | 0 | open |
+
 - 서로 이어지지 않은 작은 조각은 버리고 가장 큰 연결망만 남겨요.
 
 ## 4. 결과 확인하기
@@ -75,13 +104,13 @@ python3 build_graph.py sanggye.osm.json graph.json
 
 이때 확인할 것:
 
-- 노원역 4호선과 7호선 환승통로가 노란 선으로 이어지는지 (아니면 OSM에 없다는 뜻이라 3단계에서 직접 넣어야 해요)
+- 노원역 4호선과 7호선 환승통로가 노란 선으로 이어지는지 (아니면 OSM에 없다는 뜻이라 직접 넣어야 해요)
 - 큰길 양쪽 보도가 끊기지 않고 이어지는지
 - 아파트 단지 안 길이 들어와 있는지
 
 ## 5. 손으로 고치기 (overrides)
 
-OSM 원본을 건드리지 않고 특정 길의 가림 정도만 바꾸고 싶으면 `overrides.json` 을 만들어요. geojson.io에서 길을 누르면 `osm_way` 번호가 보이니 그 번호를 키로 써요.
+OSM 원본을 건드리지 않고 특정 길의 가림 정도만 바꾸고 싶으면 `data/overrides.json` 을 만들어요. geojson.io에서 길을 누르면 `osm_way` 번호가 보이니 그 번호를 키로 써요.
 
 ```json
 {
@@ -90,17 +119,11 @@ OSM 원본을 건드리지 않고 특정 길의 가림 정도만 바꾸고 싶�
 }
 ```
 
-```bash
-python3 build_graph.py sanggye.osm.json graph.json overrides.json
-```
+파일이 있으면 `npm run build:graph` 가 자동으로 읽어요. 없으면 보정 없이 만들어요.
 
 이 파일이 곧 "직접 조사한 지붕 데이터"가 돼요. 현장 확인 날짜나 사진 같은 메모를 따로 남겨두면 포트폴리오에서 설명하기 좋아요.
-
-## 다 됐으면
-
-`graph.json` 과 요약 출력, 그리고 geojson.io 화면 캡처를 이 스레드에 올려주세요. 그다음에 프로토타입의 도식 지도를 실제 좌표 기반으로 바꾸는 작업을 이어서 하면 돼요.
 
 ## 참고
 
 - OSM 데이터는 ODbL 라이선스라, 배포할 때 화면에 "© OpenStreetMap contributors" 표기가 필요해요.
-- 이 스크립트는 예시 데이터로만 테스트했어요. 실제 상계동 데이터에서 이상한 결과가 나오면 출력과 함께 알려주세요.
+- 원래 Python(`build_graph.py`)으로 만들었다가 프로젝트를 TypeScript로 통일하면서 `scripts/build-graph.mts`로 옮겼어요. 규칙은 같고, 범위 자르기만 더했어요.

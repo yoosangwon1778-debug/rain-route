@@ -43,6 +43,8 @@ next-env.d.ts
 # rain-route: OSM 원본은 커밋하지 않음, 확인용 geojson도 제외
 *.osm.json
 data/graph.geojson
+# 웹용 사본은 dev·build 때 data/graph.json 에서 자동 복사
+/public/data/
 
 # python
 __pycache__/

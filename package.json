@@ -3,10 +3,15 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "predev": "node scripts/copy-graph.mts",
     "dev": "next dev",
+    "prebuild": "node scripts/copy-graph.mts",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "node --test \"scripts/**/*.test.mts\"",
+    "fetch:osm": "node scripts/fetch-osm.mts",
+    "build:graph": "node scripts/build-graph.mts data/sanggye.osm.json data/graph.json data/overrides.json"
   },
   "dependencies": {
     "next": "16.5.1",

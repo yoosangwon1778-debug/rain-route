@@ -1,0 +1,150 @@
+// 실행: npm test
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { bboxFromQuery, buildGraph, coverOf, haversine, round, type OsmElement } from "./build-graph.mts";
+
+/*
+ * 작은 예시 지도 (위도 0.001도 = 약 111.2m)
+ *
+ *            8          10
+ *            |  103     |  108 (covered=partial)
+ *            7          9
+ *            |          |  107 (tunnel=yes, layer=-1)
+ *            6          5
+ *     102 계단|          |  101 (covered=yes)
+ *   1 ---100--2----------3   <- 100은 1-2-3, 2에서 101과 교차
+ *              |
+ *              4
+ *
+ *   20 --- 21   (104, 따로 떨어진 조각 → 지워져야 함)
+ */
+const node = (id: number, lat: number, lon: number, tags?: Record<string, string>): OsmElement =>
+  ({ type: "node", id, lat, lon, ...(tags ? { tags } : {}) });
+const way = (id: number, nodes: number[], tags: Record<string, string>): OsmElement =>
+  ({ type: "way", id, nodes, tags });
+
+const sample: { elements: OsmElement[] } = {
+  elements: [
+    node(1, 37.65, 127.059), node(2, 37.65, 127.06), node(3, 37.65, 127.061),
+    node(4, 37.649, 127.06), node(5, 37.651, 127.06),
+    node(6, 37.651, 127.061), node(7, 37.652, 127.061), node(8, 37.653, 127.061),
+    node(9, 37.652, 127.06), node(10, 37.653, 127.06),
+    node(20, 37.66, 127.07), node(21, 37.661, 127.07),
+    node(30, 37.6505, 127.0605, { railway: "subway_entrance", ref: "3" }),
+    node(31, 37.6506, 127.0606, { highway: "bus_stop", shelter: "yes", name: "노원역" }),
+    way(100, [1, 2, 3], { highway: "footway" }),
+    way(101, [4, 2, 5], { highway: "footway", covered: "yes" }),
+    way(102, [3, 6], { highway: "steps" }),
+    way(103, [6, 7, 8], { highway: "footway", name: "골목" }),
+    way(107, [5, 9], { highway: "footway", tunnel: "yes", layer: "-1" }),
+    way(108, [9, 10], { highway: "footway", covered: "partial" }),
+    way(104, [20, 21], { highway: "footway" }),
+    way(105, [1, 4], { highway: "motorway" }), // 걸을 수 없는 길, 가림도 없음 → 빠짐
+    way(106, [8, 10], { covered: "yes" }), // highway 없음 → 빠짐
+    way(109, [3, 999], { highway: "footway" }), // 없는 노드 999만 이어짐 → 구간 없음
+  ],
+};
+
+const ONE_MILLI_DEG_LAT = 111.19492664455873; // 6371000 * 0.001 * π / 180
+
+const edgeOf = (g: ReturnType<typeof buildGraph>["graph"], a: string, b: string) =>
+  g.edges.find((e) => (e.a === a && e.b === b) || (e.a === b && e.b === a));
+
+test("haversine: 위도 0.001도는 약 111.19m", () => {
+  assert.ok(Math.abs(haversine([37.65, 127.06], [37.651, 127.06]) - ONE_MILLI_DEG_LAT) < 1e-6);
+});
+
+test("round: Python round()처럼 정확히 반이면 짝수 쪽", () => {
+  assert.equal(round(0.25, 1), 0.2);
+  assert.equal(round(0.75, 1), 0.8);
+  assert.equal(round(111.19492664, 1), 111.2);
+  assert.equal(round(37.6512345678, 6), 37.651235);
+});
+
+test("coverOf: build_graph.py의 cover_of 규칙", () => {
+  assert.deepEqual(coverOf({ tunnel: "building_passage" }), [1, "passage"]);
+  assert.deepEqual(coverOf({ tunnel: "yes", layer: "-1" }), [1, "underground"]);
+  assert.deepEqual(coverOf({ tunnel: "yes", level: "-2" }), [1, "underground"]);
+  assert.deepEqual(coverOf({ tunnel: "yes" }), [1, "indoor"]);
+  assert.deepEqual(coverOf({ highway: "corridor" }), [1, "indoor"]);
+  assert.deepEqual(coverOf({ indoor: "yes" }), [1, "indoor"]);
+  assert.deepEqual(coverOf({ indoor: "corridor" }), [1, "indoor"]);
+  for (const c of ["yes", "roof", "arcade", "colonnade"]) assert.deepEqual(coverOf({ covered: c }), [1, "roof"]);
+  assert.deepEqual(coverOf({ covered: "partial" }), [0.5, "awning"]);
+  assert.deepEqual(coverOf({ covered: "no" }), [0, "open"]);
+  assert.deepEqual(coverOf({}), [0, "open"]);
+});
+
+test("구간 분할: 교차점(2)에서 나뉘고, 교차하지 않는 중간점(7)은 안 나뉨", () => {
+  const { graph } = buildGraph(sample);
+  // 100: 1-2, 2-3 / 101: 4-2, 2-5 / 102: 3-6 / 103: 6-8 / 107: 5-9 / 108: 9-10
+  assert.equal(graph.edges.length, 8);
+  assert.ok(edgeOf(graph, "1", "2") && edgeOf(graph, "2", "3"));
+  assert.ok(edgeOf(graph, "4", "2") && edgeOf(graph, "2", "5"));
+  const e103 = edgeOf(graph, "6", "8")!;
+  assert.equal(e103.geom.length, 3, "중간점 7은 geom에만 들어감");
+  assert.equal(graph.nodes["7"], undefined, "중간점 7은 노드가 아님");
+  assert.deepEqual(Object.keys(graph.nodes).sort((a, b) => +a - +b), ["1", "2", "3", "4", "5", "6", "8", "9", "10"]);
+});
+
+test("거리: 직선 111.2m, 두 칸 222.4m, 계단은 2배", () => {
+  const { graph } = buildGraph(sample);
+  assert.equal(edgeOf(graph, "2", "5")!.len, 111.2);
+  assert.equal(edgeOf(graph, "6", "8")!.len, 222.4);
+  assert.equal(edgeOf(graph, "3", "6")!.len, round(ONE_MILLI_DEG_LAT * 2, 1)); // 계단 111.2m → 222.4
+});
+
+test("cover: 태그대로 붙고, overrides가 덮어씀", () => {
+  const { graph } = buildGraph(sample);
+  assert.equal(edgeOf(graph, "1", "2")!.kind, "open");
+  assert.equal(edgeOf(graph, "2", "5")!.kind, "roof");
+  assert.equal(edgeOf(graph, "5", "9")!.kind, "underground");
+  assert.equal(edgeOf(graph, "9", "10")!.cover, 0.5);
+  assert.equal(edgeOf(graph, "6", "8")!.name, "골목");
+
+  const fixed = buildGraph(sample, { "100": { cover: 1, kind: "roof" } }).graph;
+  assert.equal(edgeOf(fixed, "1", "2")!.kind, "roof");
+  assert.equal(edgeOf(fixed, "2", "3")!.cover, 1);
+});
+
+test("걸을 수 없는 길(motorway)과 highway 없는 길은 빠짐", () => {
+  const { graph } = buildGraph(sample);
+  assert.ok(!graph.edges.some((e) => e.osm_way === 105 || e.osm_way === 106 || e.osm_way === 109));
+});
+
+test("끊긴 조각 제거: 가장 큰 연결망만 남음", () => {
+  const { graph, stats } = buildGraph(sample);
+  assert.equal(stats.components, 2);
+  assert.equal(graph.nodes["20"], undefined);
+  assert.ok(!graph.edges.some((e) => e.osm_way === 104));
+});
+
+test("bboxFromQuery: 쿼리에서 범위 읽기", () => {
+  assert.deepEqual(bboxFromQuery("[out:json][timeout:90][bbox:37.6480,127.0520,37.6680,127.0820];"), [37.648, 127.052, 37.668, 127.082]);
+  assert.equal(bboxFromQuery("[out:json];"), undefined);
+});
+
+test("범위 자르기: 범위 밖 점은 버리고, 밖으로 나갔다 들어온 길은 두 조각", () => {
+  // 위도 37.652까지만 범위 안 → 103의 7(37.652)까지만, 8과 10은 밖
+  const { graph } = buildGraph(sample, {}, [37.64, 127.05, 37.652, 127.07]);
+  assert.equal(graph.nodes["8"], undefined);
+  assert.equal(graph.nodes["10"], undefined);
+  assert.equal(edgeOf(graph, "6", "7")!.len, 111.2, "103은 6-7까지만 남음");
+
+  const zigzag: { elements: OsmElement[] } = {
+    elements: [
+      node(1, 37.65, 127.06), node(2, 37.651, 127.06), node(3, 37.66, 127.06), node(4, 37.652, 127.06), node(5, 37.653, 127.06),
+      way(1, [1, 2, 3, 4, 5], { highway: "footway" }),
+    ],
+  };
+  const { stats } = buildGraph(zigzag, {}, [37.64, 127.05, 37.655, 127.07]);
+  assert.equal(stats.components, 2, "밖에 나간 3에서 끊겨 1-2, 4-5 두 조각");
+});
+
+test("POI: 출입구 이름이 없으면 ref, 쉘터 있는 정류장도 포함", () => {
+  const { graph } = buildGraph(sample);
+  assert.deepEqual(graph.pois, [
+    { kind: "subway_entrance", name: "3", at: [37.6505, 127.0605] },
+    { kind: "shelter", name: "노원역", at: [37.6506, 127.0606] },
+  ]);
+});
