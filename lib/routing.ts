@@ -8,7 +8,8 @@
  *
  * 외부 라이브러리 없음. 브라우저와 Node(테스트) 둘 다에서 돈다.
  */
-import type { Graph, GraphEdge, LatLon } from "./types";
+import { ENCLOSED_KINDS } from "./types.ts";
+import type { Graph, GraphEdge, LatLon, Poi } from "./types.ts";
 
 export const WALK_M_PER_MIN = 75;
 /** 비를 맞는 몸 위·앞면 넓이(㎡) */
@@ -230,4 +231,56 @@ export function nearestNode(rg: RoutingGraph, at: LatLon): { id: string; meters:
     if (d < bestD) { bestD = d; best = i; }
   });
   return { id: rg.ids[best], meters: Math.sqrt(bestD) * 111194.93 };
+}
+
+/* ---------- 지하·실내 들어가고 나오는 곳 ---------- */
+
+/** 지하·실내 길 끝에서 이만큼 안에 있는 출입구는 그 출입구로 본다 */
+export const ENTRANCE_NEAR_M = 25;
+
+export type RouteEntrance = {
+  /** 들어가는 곳이면 true, 나오는 곳이면 false */
+  enter: boolean;
+  node: string;
+  at: LatLon;
+  /** "3번 출구" 같은 이름. 모르면 null (입구 위치 확인 필요) */
+  label: string | null;
+  /** 들어가거나 나오는 길 이름 (예: 노원역 4·7호선 환승통로) */
+  via: string | null;
+};
+
+const isEnclosed = (e: GraphEdge) => ENCLOSED_KINDS.includes(e.kind);
+
+export const entranceName = (p: Poi) => (p.name ? (/^\d+$/.test(p.name) ? `${p.name}번 출구` : p.name) : "출입구");
+
+/** 경로에서 지하·실내로 들어가고 나오는 곳 (지붕·쉘터·차양은 입구가 필요 없어서 뺌) */
+export function routeEntrances(rg: RoutingGraph, route: Route, pois: Poi[]): RouteEntrance[] {
+  const out: RouteEntrance[] = [];
+  const at = (id: string) => rg.coords[rg.index.get(id)!];
+  const label = (id: string): string | null => {
+    const own = pois.find((p) => p.node === id);
+    if (own) return entranceName(own);
+    const here = at(id);
+    const cos = Math.cos((here[0] * Math.PI) / 180);
+    let best: Poi | null = null, bestM = Infinity;
+    for (const p of pois) {
+      if (p.kind !== "subway_entrance") continue;
+      const dy = p.at[0] - here[0], dx = (p.at[1] - here[1]) * cos;
+      const m = Math.sqrt(dy * dy + dx * dx) * 111194.93;
+      if (m < bestM) { bestM = m; best = p; }
+    }
+    return best && bestM <= ENTRANCE_NEAR_M ? entranceName(best) : null;
+  };
+  route.steps.forEach((s, i) => {
+    const inside = isEnclosed(s.edge);
+    const before = i > 0 && isEnclosed(route.steps[i - 1].edge);
+    if (inside && !before) out.push({ enter: true, node: s.from, at: at(s.from), label: label(s.from), via: s.edge.name });
+    if (!inside && before) {
+      const prev = route.steps[i - 1].edge;
+      out.push({ enter: false, node: s.from, at: at(s.from), label: label(s.from), via: prev.name });
+    }
+  });
+  const last = route.steps.at(-1);
+  if (last && isEnclosed(last.edge)) out.push({ enter: false, node: last.to, at: at(last.to), label: label(last.to), via: last.edge.name });
+  return out;
 }

@@ -17,6 +17,7 @@
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { ENCLOSED_KINDS } from "../lib/types.ts";
 import type { Graph, GraphEdge, LatLon, ManualEdge, ManualEdgesFile, Overrides, Poi } from "../lib/types.ts";
 
 export type Tags = Record<string, string>;
@@ -36,6 +37,7 @@ export const SHELTER_COVER = 0.8;
 export const SHELTER_LEN_M = 10; // 쉘터 하나가 가려 주는 길이
 export const SHELTER_MAX_SNAP_M = 30; // 쉘터가 길에서 이보다 멀면 반영하지 않음
 export const MANUAL_WARN_SNAP_M = 50; // 직접 넣은 길 끝이 노드에서 이보다 멀면 경고
+export const ENTRANCE_SNAP_M = 60; // 지하·실내 길 끝에서 이 안에 지하철 출입구가 있으면 출입구에 붙임
 
 const M_PER_DEG = (6371000 * Math.PI) / 180;
 
@@ -306,18 +308,58 @@ export function buildGraph(data: { elements: OsmElement[] }, opts: BuildOptions 
     log.push(`쉘터 "${label}": ${e.name ?? "이름 없는 길"}(way ${e.osm_way})에서 ${bp.dist.toFixed(1)}m, ${(s1 - s0).toFixed(1)}m 구간을 가림 ${SHELTER_COVER}로`);
   }
 
-  // 직접 넣은 길: 양 끝을 가장 가까운 기존 노드에 붙인다
+  // 직접 넣은 길: 양 끝을 붙인다
+  //  - 지하·실내 길이고 끝에서 60m 안에 지하철 출입구가 있으면 → 출입구에 붙이고, 출입구는 가장 가까운 보도 노드와 짧게 잇는다
+  //  - 아니면 → 가장 가까운 기존 노드에 붙인다
+  const entranceNode = new Map<number, number>(); // pois 번호 → 노드 id
+  const nearestGraphNode = (p: LatLon) => {
+    let id = 0, d = Infinity;
+    for (const e of edges) {
+      for (const n of [e.a, e.b]) { const dd = haversine(p, nodes.get(n)!); if (dd < d) { d = dd; id = n; } }
+    }
+    return { id, d };
+  };
+  const entranceLabel = (p: Poi) => (p.name ? (/^\d+$/.test(p.name) ? `${p.name}번 출구` : p.name) : "출입구");
+  const attachEntrance = (pi: number): number => {
+    const known = entranceNode.get(pi);
+    if (known !== undefined) return known;
+    const poi = pois[pi];
+    const street = nearestGraphNode(poi.at);
+    const id = newNode(poi.at);
+    entranceNode.set(pi, id);
+    poi.node = String(id);
+    const geom: LatLon[] = [nodes.get(id)!, nodes.get(street.id)!];
+    edges.push({
+      a: id, b: street.id, len: Math.max(round(polylineLength(geom), 1), 0.1),
+      cover: 0, kind: "open", name: `${entranceLabel(poi)} 앞`, osm_way: null, geom, source: "entrance",
+    });
+    return id;
+  };
+
   for (const m of manualEdges) {
     if (m.coords.length < 2) { log.push(`직접 넣은 길 "${m.id}": 좌표가 2개 미만이라 건너뜀`); continue; }
-    const graphNodes = new Set<number>();
-    for (const e of edges) { graphNodes.add(e.a); graphNodes.add(e.b); }
-    const nearest = (p: LatLon) => {
-      let id = 0, d = Infinity;
-      for (const n of graphNodes) { const dd = haversine(p, nodes.get(n)!); if (dd < d) { d = dd; id = n; } }
-      return { id, d };
+    const enclosed = ENCLOSED_KINDS.includes(m.kind);
+    const attach = (p: LatLon) => {
+      if (enclosed) {
+        let pi = -1, d = Infinity;
+        pois.forEach((poi, i) => {
+          if (poi.kind !== "subway_entrance") return;
+          const dd = haversine(p, poi.at);
+          if (dd < d) { d = dd; pi = i; }
+        });
+        if (pi >= 0 && d <= ENTRANCE_SNAP_M) {
+          return { id: attachEntrance(pi), text: `${entranceLabel(pois[pi])}(${d.toFixed(1)}m)`, warn: false };
+        }
+      }
+      const n = nearestGraphNode(p);
+      return {
+        id: n.id,
+        text: `노드(${n.d.toFixed(1)}m)${enclosed ? " ⚠ 근처에 출입구 없음, 입구 위치 확인 필요" : ""}`,
+        warn: n.d > MANUAL_WARN_SNAP_M,
+      };
     };
-    const A = nearest(m.coords[0]);
-    const B = nearest(m.coords[m.coords.length - 1]);
+    const A = attach(m.coords[0]);
+    const B = attach(m.coords[m.coords.length - 1]);
     if (A.id === B.id) { log.push(`직접 넣은 길 "${m.id}": 양 끝이 같은 노드에 붙어 건너뜀`); continue; }
     const geom: LatLon[] = [nodes.get(A.id)!, ...m.coords, nodes.get(B.id)!];
     edges.push({
@@ -325,8 +367,8 @@ export function buildGraph(data: { elements: OsmElement[] }, opts: BuildOptions 
       cover: m.cover, kind: m.kind, name: m.name, osm_way: null,
       geom: geom.map(roundPt), source: "manual", manual_id: m.id,
     });
-    const warn = Math.max(A.d, B.d) > MANUAL_WARN_SNAP_M ? `  ⚠ ${MANUAL_WARN_SNAP_M}m 넘게 떨어진 노드에 붙음, 좌표 확인 필요` : "";
-    log.push(`직접 넣은 길 "${m.id}": 시작 ${A.d.toFixed(1)}m, 끝 ${B.d.toFixed(1)}m 떨어진 노드에 붙임 (${round(polylineLength(geom), 1)}m)${warn}`);
+    const warn = A.warn || B.warn ? `  ⚠ ${MANUAL_WARN_SNAP_M}m 넘게 떨어진 노드에 붙음, 좌표 확인 필요` : "";
+    log.push(`직접 넣은 길 "${m.id}": 시작 ${A.text}, 끝 ${B.text}에 붙임 (${round(polylineLength(geom), 1)}m)${warn}`);
   }
 
   const used = new Set<number>();

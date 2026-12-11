@@ -1,6 +1,6 @@
 /**
  * graph.json 형태. scripts/build-graph.mts 가 만들고, 웹(lib/routing.ts)이 읽는다.
- * 이 파일은 타입만 둔다 (Node가 .mts 스크립트에서 import 할 때 타입은 지워지므로 실행에 영향 없음).
+ * 타입과, 스크립트·웹이 같이 쓰는 작은 상수만 둔다.
  */
 
 /** [위도, 경도] */
@@ -16,8 +16,11 @@ export type CoverKind =
   | "underground" // 지하 (1.0)
   | "passage"; // 건물 관통 통로 (1.0)
 
-/** 구간이 어디서 왔나 */
-export type EdgeSource = "osm" | "shelter" | "manual";
+/** 구간이 어디서 왔나 (entrance = 출입구와 보도를 잇는 짧은 연결) */
+export type EdgeSource = "osm" | "shelter" | "manual" | "entrance";
+
+/** 들어가고 나올 때 입구가 필요한 종류 (지붕·쉘터·차양은 옆이 트여 있어 필요 없음) */
+export const ENCLOSED_KINDS: readonly string[] = ["indoor", "underground", "passage"];
 
 export type GraphEdge = {
   /** 양 끝 노드 id (graph.nodes 의 키) */
@@ -41,7 +44,13 @@ export type GraphEdge = {
 
 export type PoiKind = "subway_entrance" | "shelter";
 
-export type Poi = { kind: PoiKind; name: string | null; at: LatLon };
+export type Poi = {
+  kind: PoiKind;
+  name: string | null;
+  at: LatLon;
+  /** 그래프 노드로 쓰인 출입구면 그 노드 id */
+  node?: string;
+};
 
 export type Graph = {
   nodes: Record<string, LatLon>;

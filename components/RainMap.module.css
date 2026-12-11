@@ -1,0 +1,28 @@
+.wrap {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.map {
+  width: 100%;
+  height: 100%;
+  background: var(--paper);
+  font: inherit;
+}
+
+/* 출발이나 도착을 고르는 중 */
+.picking .map,
+.picking .map :global(.leaflet-interactive) {
+  cursor: crosshair;
+}
+
+.map :global(.leaflet-control-attribution) {
+  font-size: 12px;
+  background: rgb(251 251 249 / 0.88);
+}
+
+.map :global(.leaflet-tooltip) {
+  font: 13px/1.4 var(--font-gothic), sans-serif;
+  color: var(--ink);
+}

@@ -1,0 +1,407 @@
+.app {
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 20px max(3vw, 16px) 28px;
+}
+
+/* ---------- 머리 ---------- */
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  align-items: flex-end;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+
+.title {
+  margin: 0;
+  font-size: clamp(32px, 4.6vw, 46px);
+  line-height: 1.05;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+}
+
+.sub {
+  margin: 6px 0 0;
+  color: var(--mute);
+}
+
+.wx {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 6px 8px 6px 16px;
+}
+
+/* ---------- 본문: 지도 + 조작판 ---------- */
+
+.main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 380px;
+  gap: 20px;
+  align-items: start;
+}
+
+.mapBox {
+  position: relative;
+  height: min(78vh, 760px);
+  min-height: 460px;
+  border-radius: 18px;
+  overflow: hidden;
+  background: var(--paper);
+}
+
+.mapLoading {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  color: var(--mute);
+}
+
+/* 지붕 데이터가 아직 적다는 안내 (지도 왼쪽 위, 작게) */
+.collecting {
+  /* 오른쪽 위: 왼쪽 위 확대 버튼, 오른쪽 아래 OSM 표기와 안 겹침 */
+  position: absolute;
+  right: 12px;
+  top: 12px;
+  z-index: 600;
+  margin: 0;
+  max-width: calc(100% - 80px);
+  text-align: right;
+  padding: 6px 10px 7px;
+  border-radius: 10px;
+  background: rgb(251 251 249 / 0.92);
+  border: 1px solid var(--line);
+  font-size: 13px;
+  line-height: 1.35;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.collecting span {
+  display: block;
+  font-weight: 400;
+  color: var(--mute);
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* ---------- 출발 · 도착 ---------- */
+
+.od {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.odRows {
+  display: grid;
+  gap: 6px;
+}
+
+/* 출발·도착 칸: 누르면 그 칸을 고르는 중이 되고, 지도를 한 번 누르면 바뀐다 */
+.odRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 52px;
+  padding: 6px 10px;
+  text-align: left;
+  font-weight: 400;
+}
+
+.odRow:hover {
+  border-color: var(--mute);
+}
+
+.odRow[aria-pressed="true"] {
+  border: 2px solid var(--ink);
+  padding: 5px 9px;
+  background: #fff8db;
+}
+
+.odRow[aria-pressed="true"] small {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.odRows span {
+  display: grid;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.odRows small {
+  font-size: 12px;
+  color: var(--mute);
+}
+
+.pinFrom,
+.pinTo {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  font-size: 13px;
+  font-weight: 900;
+}
+
+.pinFrom {
+  background: var(--ink);
+  color: var(--card);
+}
+
+.pinTo {
+  background: var(--card);
+  color: var(--ink);
+  border: 3px solid var(--ink);
+}
+
+.swap {
+  padding: 0;
+  font-size: 20px;
+}
+
+.hint {
+  margin: -6px 0 0;
+  font-size: 13px;
+  color: var(--mute);
+}
+
+/* ---------- 결론 문장: 이 화면에서 가장 큰 글 ---------- */
+
+.verdict {
+  margin: 0;
+  font-size: clamp(24px, 2.6vw, 30px);
+  line-height: 1.2;
+  font-weight: 900;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+  min-height: 2.4em;
+}
+
+/* ---------- 우회 허용 ---------- */
+
+.slider {
+  display: grid;
+  gap: 2px;
+}
+
+.sliderRow {
+  display: flex;
+  justify-content: space-between;
+  font-size: 15px;
+}
+
+.slider input {
+  width: 100%;
+  height: 44px;
+  accent-color: var(--dry);
+}
+
+/* ---------- 경로 카드 ---------- */
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 14px 16px;
+}
+
+.cardTitle {
+  margin: 0 0 6px;
+  font-size: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.swShort,
+.swDry {
+  display: inline-block;
+  width: 28px;
+  height: 6px;
+  border-radius: 3px;
+}
+
+.swShort {
+  background: repeating-linear-gradient(90deg, var(--ink) 0 2px, transparent 2px 6px);
+}
+
+.swDry {
+  background: linear-gradient(90deg, var(--dry) 50%, var(--wet) 50%);
+}
+
+.nums {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin: 0;
+}
+
+.nums div {
+  display: flex;
+  flex-direction: column-reverse;
+}
+
+.nums dt {
+  font-size: 13px;
+  color: var(--mute);
+}
+
+.nums dd {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 900;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.strip {
+  display: flex;
+  height: 14px;
+  border-radius: 7px;
+  overflow: hidden;
+  margin-top: 10px;
+  background: var(--line);
+}
+
+/* 지하·실내로 들어가고 나오는 곳 */
+.doors {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+}
+
+.doors li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+
+.doors b {
+  font-size: 12px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--dry);
+  border: 1.5px solid var(--ink);
+}
+
+.doors small {
+  flex-basis: 100%;
+  padding-left: 2px;
+  color: var(--mute);
+  font-size: 12px;
+}
+
+.doorUnknown {
+  color: #9a2b12;
+}
+
+.strip span {
+  height: 100%;
+}
+
+/* 색 견본 (띠, 범례 공통) */
+.dry {
+  background: var(--dry);
+}
+
+.wet {
+  background: var(--wet);
+}
+
+.half {
+  background: repeating-linear-gradient(90deg, var(--dry) 0 4px, var(--wet) 4px 8px);
+}
+
+.dash {
+  background: repeating-linear-gradient(90deg, var(--ink) 0 2px, transparent 2px 6px);
+}
+
+/* ---------- 범례 ---------- */
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  color: var(--mute);
+}
+
+.legend i {
+  display: inline-block;
+  width: 18px;
+  height: 8px;
+  border-radius: 4px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.reset {
+  align-self: flex-start;
+  font-weight: 400;
+  font-size: 14px;
+  min-height: 40px;
+}
+
+/* ---------- 좁은 화면: 지도 위, 조작판 아래 ---------- */
+
+@media (max-width: 900px) {
+  .main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .mapBox {
+    height: 50svh;
+    min-height: 320px;
+  }
+
+  /* 지도 바로 아래에 결론 문장이 먼저 보이게 */
+  .verdict {
+    order: -1;
+    min-height: 0;
+  }
+}
+
+@media (max-width: 600px) {
+  .app {
+    padding-top: 14px;
+  }
+
+  .head {
+    margin-bottom: 12px;
+  }
+
+  .wx {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .mapBox {
+    border-radius: 14px;
+    margin-inline: -4px;
+  }
+}

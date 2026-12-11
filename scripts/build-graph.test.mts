@@ -230,6 +230,42 @@ test("직접 넣은 길: 너무 멀면 경고, 양 끝이 같은 노드면 건�
   assert.ok(!graph.edges.some((e) => e.manual_id === "same"));
 });
 
+test("직접 넣은 지하 길: 끝 가까이(60m 안)에 출입구가 있으면 출입구에 붙고, 출입구는 보도와 이어짐", () => {
+  const manual: ManualEdge[] = [{
+    id: "to-exit", name: "출구로 가는 통로", kind: "underground", cover: 1,
+    coords: [[37.6522, 127.0601], [37.6506, 127.0604]], // 시작은 9 근처(출입구 없음), 끝은 3번 출구 14m 옆
+    memo: { checked_on: null, source: "테스트" },
+  }];
+  const { graph, log } = buildGraph(sample, { manualEdges: manual });
+  const exit = graph.pois.find((p) => p.kind === "subway_entrance")!;
+  assert.ok(exit.node, "출입구 POI에 노드 id가 생김");
+  assert.deepEqual(graph.nodes[exit.node!], [37.6505, 127.0605], "노드는 출입구 자리");
+
+  const m = graph.edges.find((e) => e.manual_id === "to-exit")!;
+  assert.equal(m.a, "9", "출입구가 없는 쪽은 가장 가까운 노드");
+  assert.equal(m.b, exit.node, "출입구가 있는 쪽은 출입구 노드");
+
+  const link = graph.edges.find((e) => e.source === "entrance")!;
+  assert.equal(link.a, exit.node);
+  assert.equal(link.cover, 0);
+  assert.equal(link.name, "3번 출구 앞");
+  assert.ok(graph.nodes[link.b] && link.b !== exit.node, "보도 노드와 이어짐");
+
+  const line = log.find((l) => l.includes('"to-exit"'))!;
+  assert.match(line, /3번 출구/);
+  assert.match(line, /입구 위치 확인 필요/, "출입구 없는 쪽은 경고");
+});
+
+test("직접 넣은 지붕 길(roof)은 출입구에 붙지 않음", () => {
+  const manual: ManualEdge[] = [{
+    id: "roof", name: "지붕 길", kind: "roof", cover: 1,
+    coords: [[37.6522, 127.0601], [37.6506, 127.0604]], memo: { checked_on: null, source: "테스트" },
+  }];
+  const { graph } = buildGraph(sample, { manualEdges: manual });
+  assert.ok(!graph.edges.some((e) => e.source === "entrance"));
+  assert.equal(graph.pois[0].node, undefined);
+});
+
 test("projectOnPolyline / slicePolyline", () => {
   const geom: [number, number][] = [[37.65, 127.06], [37.651, 127.06], [37.652, 127.06]];
   const p = projectOnPolyline([37.6515, 127.06 + LON_5M], geom);

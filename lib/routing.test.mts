@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  edgeCost, findRoutes, formatMinutes, nearestNode, prepareGraph, rainMl, shortestPath, stepGeometry, verdictText,
+  edgeCost, findRoutes, formatMinutes, nearestNode, prepareGraph, rainMl, routeEntrances, shortestPath, stepGeometry, verdictText,
 } from "./routing.ts";
 import type { Graph, GraphEdge, LatLon } from "./types.ts";
 
@@ -187,4 +187,42 @@ test("상계동: 클릭한 곳에서 가장 가까운 노드", () => {
   const near = nearestNode(realRg, [real.nodes[id][0] + 0.00001, real.nodes[id][1]]);
   assert.equal(near.id, id);
   assert.ok(near.meters < 2);
+});
+
+test("routeEntrances: 지하·실내로 들어가고 나오는 곳만, 출구 이름은 POI에서", () => {
+  //  S ─비─ A ═지하═ B ─지붕─ C ─비─ T   (A는 3번 출구 노드, B 근처에는 출입구 없음)
+  const graph = g([
+    ["S", "A", 50, 0], ["A", "B", 100, 1, "underground"], ["B", "C", 40, 1, "roof"], ["C", "T", 30, 0],
+  ]);
+  graph.pois = [{ kind: "subway_entrance", name: "3", at: graph.nodes["A"], node: "A" }];
+  graph.edges[1].name = "환승통로";
+  const rg = prepareGraph(graph);
+  const r = shortestPath(rg, "S", "T", 0)!;
+  const doors = routeEntrances(rg, r, graph.pois);
+  assert.deepEqual(
+    doors.map((d) => [d.enter, d.node, d.label, d.via]),
+    [[true, "A", "3번 출구", "환승통로"], [false, "B", null, "환승통로"]],
+    "지붕(roof) 구간 B-C는 입구가 필요 없음",
+  );
+
+  // 반대로 걸으면 들어감 · 나옴이 바뀜
+  const back = routeEntrances(rg, shortestPath(rg, "T", "S", 0)!, graph.pois);
+  assert.deepEqual(back.map((d) => [d.enter, d.node]), [[true, "B"], [false, "A"]]);
+
+  // 지하에서 끝나면 끝점이 나오는 곳
+  const inside = routeEntrances(rg, shortestPath(rg, "S", "B", 0)!, graph.pois);
+  assert.deepEqual(inside.map((d) => [d.enter, d.node]), [[true, "A"], [false, "B"]]);
+});
+
+test("실제 데이터: 기본 쌍의 덜 젖는 경로는 출구로 들어가고 나옴", () => {
+  const real = JSON.parse(readFileSync(new URL("../data/graph.json", import.meta.url), "utf8")) as Graph;
+  const rg = prepareGraph(real);
+  const from = nearestNode(rg, [37.654981, 127.060271]).id;
+  const to = nearestNode(rg, [37.656045, 127.062539]).id;
+  const r = findRoutes(rg, from, to, 3)!;
+  assert.notEqual(r.dry, r.shortest);
+  const doors = routeEntrances(rg, r.dry, real.pois);
+  assert.equal(doors.length, 2);
+  assert.ok(doors[0].enter && !doors[1].enter);
+  for (const d of doors) assert.match(d.label ?? "", /번 출구$/);
 });
